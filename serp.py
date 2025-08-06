@@ -3,10 +3,13 @@ import argparse
 from serpapi import GoogleSearch
 from urllib.parse import urlparse
 
-# Global variable to store all fetched results
+# Global variables to store fetched results
 all_results = []
+all_titles = [] # New list to store only titles
 RESULT_FILE_PATH = "all_results.txt"
-def fetch_and_print_page(query, num_per_page, offset):
+TITLES_FILE_PATH = "all_titles.md" # New file for titles
+
+def fetch_and_print_page(query, num_per_page, offset, titles_only=False):
     """
     Fetches, prints, and stores a single page of articles from Google Scholar.
 
@@ -14,6 +17,7 @@ def fetch_and_print_page(query, num_per_page, offset):
         query (str): The search query.
         num_per_page (int): The number of papers to fetch for this page (max 20).
         offset (int): The starting point of the results for this page.
+        titles_only (bool): If True, only titles are stored. Otherwise, full data is stored.
     
     Returns:
         int: The number of organic results found on the page.
@@ -48,34 +52,49 @@ def fetch_and_print_page(query, num_per_page, offset):
     # Process and store the details for each paper
     for i, result in enumerate(organic_results):
         title = result.get("title")
-        publication_info = result.get("publication_info", {}).get("summary")
-        snippet = result.get("snippet")
-        link = result.get("link")
-        origin = None
 
-        if link:
-            try:
-                # Extract the domain (e.g., 'nature.com') from the link
-                origin = urlparse(link).netloc
-            except Exception as e:
-                print(f"Could not parse origin from link: {link}, error: {e}")
+        # --- MODIFICATION START ---
+        # Conditionally store either just the title or the full data
+        if titles_only:
+            if title:
+                all_titles.append(title)
+        else:
+            publication_info = result.get("publication_info", {}).get("summary")
+            snippet = result.get("snippet")
+            link = result.get("link")
+            origin = None
 
-        paper_data = {
-            "title": title,
-            "publication_info": publication_info,
-            "snippet": snippet,
-            "link": link,
-            "origin": origin
-        }
-        all_results.append(paper_data)
+            if link:
+                try:
+                    # Extract the domain (e.g., 'nature.com') from the link
+                    origin = urlparse(link).netloc
+                except Exception as e:
+                    print(f"Could not parse origin from link: {link}, error: {e}")
+
+            paper_data = {
+                "title": title,
+                "publication_info": publication_info,
+                "snippet": snippet,
+                "link": link,
+                "origin": origin
+            }
+            all_results.append(paper_data)
+        # --- MODIFICATION END ---
         
-        # Print the fetched information
+        # The console output remains verbose to show progress regardless of save mode
         print(f"\n--- Paper {offset + i + 1} ---")
         print(f"Title: {title}")
-        print(f"Publication Info: {publication_info}")
-        print(f"Origin: {origin}")
-        if snippet:
-            print(f"Snippet: {snippet}")
+        
+        # Only print details if not in titles_only mode for cleaner console
+        if not titles_only:
+            publication_info = result.get("publication_info", {}).get("summary")
+            origin = urlparse(link).netloc if result.get("link") else "N/A"
+            snippet = result.get("snippet")
+            print(f"Publication Info: {publication_info}")
+            print(f"Origin: {origin}")
+            if snippet:
+                print(f"Snippet: {snippet}")
+        
         print("-" * (len(str(title)) + 8))
     
     print()
@@ -106,6 +125,14 @@ def main():
     parser.add_argument("query", type=str, help="The search query (e.g., 'DNA synthesis').")
     parser.add_argument("--num", type=int, default=10, help="Total number of papers to fetch.")
     parser.add_argument("--start", type=int, default=0, help="The starting result offset.")
+    # --- MODIFICATION START ---
+    # Add a new argument to only store titles
+    parser.add_argument(
+        "--titles-only", 
+        action="store_true", 
+        help="If set, only save the titles of the papers to all_titles.md."
+    )
+    # --- MODIFICATION END ---
     
     args = parser.parse_args()
 
@@ -119,8 +146,8 @@ def main():
         # Determine how many papers to fetch in this API call (max 20)
         papers_this_run = min(20, total_to_fetch - total_fetched)
         
-        # Fetch a page of results
-        fetched_on_page = fetch_and_print_page(args.query, papers_this_run, current_offset)
+        # Fetch a page of results, passing the new titles_only flag
+        fetched_on_page = fetch_and_print_page(args.query, papers_this_run, current_offset, args.titles_only)
         
         if fetched_on_page == 0:
             # Stop if no more results are returned from the API
@@ -131,20 +158,25 @@ def main():
         current_offset += fetched_on_page
 
     print(f"\nFinished. Total papers fetched: {total_fetched}.")
-    print(f"Total results stored in 'all_results' global variable: {len(all_results)}")
-    # Save all results to a file
-    with open(RESULT_FILE_PATH, "w", encoding="utf-8") as f:
-        for paper in all_results:
-            f.write(f"{paper}\n")
     
-
-    # Example of how you could use the filter function (currently not called by default)
-    # if all_results:
-    #     nature_papers = filter_by_origin("nature.com")
-    #     print(f"\nFound {len(nature_papers)} papers from nature.com:")
-    #     for paper in nature_papers:
-    #         print(f"- {paper['title']}")
-
+    # --- MODIFICATION START ---
+    # Conditionally save either the titles or the full results
+    if args.titles_only:
+        print(f"Total titles stored: {len(all_titles)}")
+        # Save all titles to a markdown file
+        with open(TITLES_FILE_PATH, "w", encoding="utf-8") as f:
+            f.write(f"# Titles for query: '{args.query}'\n\n")
+            for title in all_titles:
+                f.write(f"- {title}\n")
+        print(f"Successfully saved {len(all_titles)} titles to {TITLES_FILE_PATH}")
+    else:
+        print(f"Total results stored: {len(all_results)}")
+        # Save all results to a text file (original behavior)
+        with open(RESULT_FILE_PATH, "w", encoding="utf-8") as f:
+            for paper in all_results:
+                f.write(f"{paper}\n")
+        print(f"Successfully saved {len(all_results)} full results to {RESULT_FILE_PATH}")
+    # --- MODIFICATION END ---
 
 if __name__ == "__main__":
     main()
